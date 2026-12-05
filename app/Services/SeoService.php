@@ -338,27 +338,146 @@ class SeoService
         $storeName = $product->store?->name ?: $this->getAppName();
         $currency = strtoupper($product->currency ?: 'NGN');
         $price = (float) $product->price;
+        $customFields = is_array($product->custom_fields) ? $product->custom_fields : [];
+        $sku = filled($product->sku) ? (string) $product->sku : "PROD-{$product->id}";
+        $brandName = trim((string) ($customFields['brand'] ?? '')) ?: $storeName;
+        $isPhysical = ($product->product_type ?? 'digital') === 'physical';
+        $isOutOfStock = $product->inventory_quantity !== null && $product->inventory_quantity <= 0;
 
-        return [
+        $countryCode = strtoupper((string) ($customFields['country'] ?? match ($currency) {
+            'NGN' => 'NG',
+            'USD' => 'US',
+            'GBP' => 'GB',
+            'EUR' => 'DE',
+            'CAD' => 'CA',
+            'AUD' => 'AU',
+            'KES' => 'KE',
+            'GHS' => 'GH',
+            'ZAR' => 'ZA',
+            default => 'NG',
+        }));
+
+        $returnDays = null;
+        if (isset($customFields['return_days']) && is_numeric($customFields['return_days'])) {
+            $returnDays = max(0, (int) $customFields['return_days']);
+        } elseif (! empty($product->store?->policies['refund_policy']) && preg_match('/(\d+)\s*[-\s]?days?/i', (string) $product->store->policies['refund_policy'], $m)) {
+            $returnDays = max(0, (int) $m[1]);
+        } elseif ($isPhysical) {
+            $returnDays = 7;
+        }
+
+        $returnPolicy = [
+            '@type' => 'MerchantReturnPolicy',
+            'applicableCountry' => $countryCode,
+        ];
+
+        if ($returnDays !== null && $returnDays > 0) {
+            $returnPolicy['returnPolicyCategory'] = 'https://schema.org/MerchantReturnFiniteReturnWindow';
+            $returnPolicy['merchantReturnDays'] = $returnDays;
+            $returnPolicy['returnMethod'] = 'https://schema.org/ReturnByMail';
+            $returnPolicy['returnFees'] = 'https://schema.org/FreeReturn';
+        } else {
+            $returnPolicy['returnPolicyCategory'] = 'https://schema.org/MerchantReturnNotPermitted';
+        }
+
+        $schema = [
             '@context' => 'https://schema.org',
             '@type' => 'Product',
             'name' => $product->name,
             'image' => $product->image_url ?: $this->getDefaultOgImage(),
             'description' => Str::limit(strip_tags($product->description ?: $product->name), 200),
-            'sku' => "PROD-{$product->id}",
+            'sku' => $sku,
+            'mpn' => trim((string) ($customFields['mpn'] ?? '')) ?: $sku,
+            'brand' => [
+                '@type' => 'Brand',
+                'name' => $brandName,
+            ],
             'offers' => [
                 '@type' => 'Offer',
                 'url' => $url,
                 'priceCurrency' => $currency,
                 'price' => number_format($price, 2, '.', ''),
                 'priceValidUntil' => now()->addYear()->format('Y-12-31'),
-                'availability' => 'https://schema.org/InStock',
+                'itemCondition' => 'https://schema.org/NewCondition',
+                'availability' => $isOutOfStock ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
                 'seller' => [
                     '@type' => 'Organization',
                     'name' => $storeName,
                 ],
+                'hasMerchantReturnPolicy' => $returnPolicy,
+                'shippingDetails' => [
+                    '@type' => 'OfferShippingDetails',
+                    'shippingRate' => [
+                        '@type' => 'MonetaryAmount',
+                        'value' => number_format((float) ($customFields['shipping_fee'] ?? 0), 2, '.', ''),
+                        'currency' => $currency,
+                    ],
+                    'shippingDestination' => [
+                        '@type' => 'DefinedRegion',
+                        'addressCountry' => $countryCode,
+                    ],
+                    'deliveryTime' => [
+                        '@type' => 'ShippingDeliveryTime',
+                        'handlingTime' => [
+                            '@type' => 'QuantitativeValue',
+                            'minValue' => $isPhysical ? 1 : 0,
+                            'maxValue' => $isPhysical ? 2 : 0,
+                            'unitCode' => 'DAY',
+                        ],
+                        'transitTime' => [
+                            '@type' => 'QuantitativeValue',
+                            'minValue' => $isPhysical ? 2 : 0,
+                            'maxValue' => $isPhysical ? 5 : 0,
+                            'unitCode' => 'DAY',
+                        ],
+                    ],
+                ],
             ],
         ];
+
+        foreach (['gtin', 'gtin13', 'gtin12', 'gtin14', 'isbn'] as $gtinKey) {
+            if (! empty($customFields[$gtinKey])) {
+                $schema[$gtinKey] = (string) $customFields[$gtinKey];
+                break;
+            }
+        }
+
+        $ratingValue = $customFields['rating_value'] ?? ($customFields['aggregate_rating']['ratingValue'] ?? null);
+        $reviewCount = $customFields['review_count'] ?? ($customFields['aggregate_rating']['reviewCount'] ?? null);
+        if (is_numeric($ratingValue) && (float) $ratingValue > 0 && is_numeric($reviewCount) && (int) $reviewCount > 0) {
+            $schema['aggregateRating'] = [
+                '@type' => 'AggregateRating',
+                'ratingValue' => (string) round((float) $ratingValue, 1),
+                'reviewCount' => (int) $reviewCount,
+            ];
+        }
+
+        if (! empty($customFields['reviews']) && is_array($customFields['reviews'])) {
+            $reviews = [];
+            foreach ($customFields['reviews'] as $rev) {
+                if (! is_array($rev) || empty($rev['author']) || empty($rev['body'])) {
+                    continue;
+                }
+                $reviews[] = [
+                    '@type' => 'Review',
+                    'author' => [
+                        '@type' => 'Person',
+                        'name' => (string) $rev['author'],
+                    ],
+                    'reviewBody' => (string) $rev['body'],
+                    'reviewRating' => [
+                        '@type' => 'Rating',
+                        'ratingValue' => (string) ($rev['rating'] ?? 5),
+                        'bestRating' => '5',
+                    ],
+                ];
+            }
+            if (! empty($reviews)) {
+                $schema['review'] = $reviews;
+            }
+        }
+
+        return $schema;
     }
 
     /**

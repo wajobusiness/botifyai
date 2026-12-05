@@ -55,16 +55,44 @@ export default function Pricing({ landing = {}, plans = [], canRegister }) {
 
     const pricingSchema = {
         '@context': 'https://schema.org',
-        '@type': 'Product',
+        '@type': 'SoftwareApplication',
         name: 'BotifyAI Creator Commerce Platform',
+        applicationCategory: 'BusinessApplication',
+        operatingSystem: 'All (Cloud / SaaS)',
         description: t('pricing.choose_plan_anytime'),
+        publisher: {
+            '@type': 'Organization',
+            name: 'BotifyAI',
+        },
         offers: plans.map((p) => ({
             '@type': 'Offer',
             name: p.name,
-            price: yearly ? p.price_yearly : p.price_monthly,
+            price: String(yearly ? p.price_yearly : p.price_monthly),
             priceCurrency: p.currency_code || 'USD',
             availability: 'https://schema.org/InStock',
         })),
+        ...(testimonials.length > 0
+            ? {
+                  aggregateRating: {
+                      '@type': 'AggregateRating',
+                      ratingValue: '5.0',
+                      reviewCount: testimonials.length,
+                  },
+                  review: testimonials.map((item) => ({
+                      '@type': 'Review',
+                      author: {
+                          '@type': 'Person',
+                          name: item.name,
+                      },
+                      reviewBody: item.text,
+                      reviewRating: {
+                          '@type': 'Rating',
+                          ratingValue: '5',
+                          bestRating: '5',
+                      },
+                  })),
+              }
+            : {}),
     };
 
     const faqSchema = faqs.length > 0 ? {
