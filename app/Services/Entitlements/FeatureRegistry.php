@@ -195,6 +195,43 @@ class FeatureRegistry
                 'default' => 50,
             ],
 
+            // ==================== AI GENERATOR ====================
+            'ai_image_generation' => [
+                'name' => 'AI Image Generation',
+                'description' => 'Generate static images and flyers using AI',
+                'category' => 'AI & Creativity',
+                'type' => self::TYPE_BOOLEAN,
+                'default' => false,
+            ],
+            'ai_video_generation' => [
+                'name' => 'AI Video Generation',
+                'description' => 'Generate talking head videos and motion graphics',
+                'category' => 'AI & Creativity',
+                'type' => self::TYPE_BOOLEAN,
+                'default' => false,
+            ],
+            'ai_text_generation' => [
+                'name' => 'AI Text Generation',
+                'description' => 'Generate articles, posts, and content via AI',
+                'category' => 'AI & Creativity',
+                'type' => self::TYPE_BOOLEAN,
+                'default' => false,
+            ],
+            'ai_generator_credits' => [
+                'name' => 'AI Generator Credits',
+                'description' => 'Monthly credits for AI generation (1 credit = 1 generation)',
+                'category' => 'AI & Creativity',
+                'type' => self::TYPE_METERED,
+                'default' => 100,
+            ],
+            'max_ai_generations_per_month' => [
+                'name' => 'Max AI Generations per Month',
+                'description' => 'Hard cap on AI generation calls per month',
+                'category' => 'AI & Creativity',
+                'type' => self::TYPE_CAP,
+                'default' => 500,
+            ],
+
             // ==================== AUTOMATIONS ====================
             'workflow_automations' => [
                 'name' => 'Visual Automation Builder',
