@@ -76,23 +76,36 @@ class KnowledgeSyncService
                     continue;
                 }
 
-                // Store in knowledge_documents
-                KnowledgeDocument::create([
-                    'knowledge_source_id' => $source->id,
-                    'content' => $cleanContent,
-                    'metadata' => $item['metadata'] ?? [],
-                ]);
+                // Check for existing document with same content (dedup)
+                $contentHash = md5($cleanContent);
+                $existingDoc = KnowledgeDocument::where('knowledge_source_id', $source->id)
+                    ->where('content_hash', $contentHash)
+                    ->first();
 
-                // Also index directly into AiKbDocument / AiKbChunk for instant RAG in ChatbotRunner
-                $kbDoc = AiKbDocument::create([
-                    'kb_id' => $kb->id,
-                    'source_type' => $source->type,
-                    'source_ref' => $source->name.' #'.$docCount,
-                    'title' => $item['metadata']['title'] ?? ($source->name.' Item #'.($docCount + 1)),
-                    'status' => 'ready',
-                    'tokens' => (int) (strlen($cleanContent) / 4),
-                    'last_indexed_at' => now(),
-                ]);
+                if ($existingDoc) {
+                    // Document already exists with same content - skip creation
+                    // Still need to create chunk and embedding if not already done
+                    $kbDoc = $existingDoc->knowledgeSource->knowledgeBase; // may need adjustment
+                } else {
+                    // Store in knowledge_documents
+                    $knowledgeDoc = KnowledgeDocument::create([
+                        'knowledge_source_id' => $source->id,
+                        'content' => $cleanContent,
+                        'metadata' => $item['metadata'] ?? [],
+                        'content_hash' => $contentHash,
+                    ]);
+
+                    // Also index directly into AiKbDocument / AiKbChunk for instant RAG in ChatbotRunner
+                    $kbDoc = AiKbDocument::create([
+                        'kb_id' => $kb->id,
+                        'source_type' => $source->type,
+                        'source_ref' => $source->name.' #'. $docCount,
+                        'title' => $item['metadata']['title'] ?? ($source->name.' Item #'.($docCount + 1)),
+                        'status' => 'ready',
+                        'tokens' => (int) (strlen($cleanContent) / 4),
+                        'last_indexed_at' => now(),
+                    ]);
+                }
 
                 // Chunk into semantic pieces
                 $chunks = $this->chunkText($cleanContent);

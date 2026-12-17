@@ -20,11 +20,24 @@ class KnowledgeDocument extends Model
     {
         return [
             'metadata' => 'array',
+            'content_hash' => 'string',
         ];
     }
 
     public function source(): BelongsTo
     {
         return $this->belongsTo(KnowledgeSource::class, 'knowledge_source_id');
+    }
+
+    /** 
+     * Generate content hash for change detection 
+     */ 
+    public function getContentHashAttribute(): string
+    {
+        if (empty($this->content)) {
+            return '';
+        }
+        // Use MD5 of content for hash-based dedup
+        return md5($this->content);
     }
 }
