@@ -48,6 +48,18 @@ class ChatbotRunner
             ];
         }
 
+        // Token-aware history trimming: keep last N messages if total tokens exceed threshold
+        // Approximate token count: ~4 characters per token
+        $approxTokens = strlen(implode(' ', array_column($history, 'content'))) / 4;
+        if ($approxTokens > 8000) {
+            $history = array_slice($history, -10); // Keep last 10 messages only
+            Log::info('ChatbotRunner history truncated due to token limit', [
+                'previous_count' => count($history) + 10,
+                'kept_count' => count($history),
+                'approx_tokens' => (int) $approxTokens,
+            ]);
+        }
+
         $result = $this->runSession(
             $bot,
             $body,
